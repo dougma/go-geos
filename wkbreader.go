@@ -24,7 +24,14 @@ func (c *Context) NewWKBReader() *WKBReader {
 		cWKBReader: cWKBReader,
 	}
 	c.ref()
-	runtime.AddCleanup(wkbReader, c.destroyWKBReader, cWKBReader)
+	refCount := c.refCount
+	runtime.AddCleanup(wkbReader, func(cHandle C.GEOSContextHandle_t) {
+		C.GEOSWKBReader_destroy_r(cHandle, cWKBReader)
+		if refCount.Add(-1) == 0 {
+			C.finishGEOS_r(cHandle)
+		}
+	}, c.cHandle)
+
 	return wkbReader
 }
 
@@ -36,11 +43,4 @@ func (r *WKBReader) Read(wkb []byte) (*Geom, error) {
 	defer C.free(wkbCBuf)
 	r.context.err = nil
 	return r.context.newGeom(C.GEOSWKBReader_read_r(r.context.cHandle, r.cWKBReader, (*C.uchar)(wkbCBuf), C.size_t(len(wkb))), nil), r.context.err
-}
-
-func (c *Context) destroyWKBReader(cWKBReader *C.struct_GEOSWKBReader_t) {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
-	C.GEOSWKBReader_destroy_r(c.cHandle, cWKBReader)
-	c.unref()
 }

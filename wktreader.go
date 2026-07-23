@@ -25,7 +25,13 @@ func (c *Context) NewWKTReader() *WKTReader {
 		cWKTReader: cWKTReader,
 	}
 	c.ref()
-	runtime.AddCleanup(wktReader, c.destroyWKTReader, cWKTReader)
+	refCount := c.refCount
+	runtime.AddCleanup(wktReader, func(cHandle C.GEOSContextHandle_t) {
+		C.GEOSWKTReader_destroy_r(cHandle, cWKTReader)
+		if refCount.Add(-1) == 0 {
+			C.finishGEOS_r(cHandle)
+		}
+	}, c.cHandle)
 	return wktReader
 }
 
@@ -37,11 +43,4 @@ func (r *WKTReader) Read(wkt string) (*Geom, error) {
 	defer C.free(unsafe.Pointer(wktCStr))
 	r.context.err = nil
 	return r.context.newGeom(C.GEOSWKTReader_read_r(r.context.cHandle, r.cWKTReader, wktCStr), nil), r.context.err
-}
-
-func (c *Context) destroyWKTReader(cWKTReader *C.struct_GEOSWKTReader_t) {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
-	C.GEOSWKTReader_destroy_r(c.cHandle, cWKTReader)
-	c.unref()
 }

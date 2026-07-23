@@ -24,7 +24,13 @@ func (c *Context) NewWKTWriter() *WKTWriter {
 		cWKTWriter: cWKTWriter,
 	}
 	c.ref()
-	runtime.AddCleanup(wktWriter, c.destroyWKTWriter, cWKTWriter)
+	refCount := c.refCount
+	runtime.AddCleanup(wktWriter, func(cHandle C.GEOSContextHandle_t) {
+		C.GEOSWKTWriter_destroy_r(cHandle, cWKTWriter)
+		if refCount.Add(-1) == 0 {
+			C.finishGEOS_r(cHandle)
+		}
+	}, c.cHandle)
 	return wktWriter
 }
 
@@ -35,11 +41,4 @@ func (w *WKTWriter) Write(g *Geom) string {
 	cWKTStr := C.GEOSWKTWriter_write_r(w.context.cHandle, w.cWKTWriter, g.cGeom)
 	defer C.GEOSFree_r(g.context.cHandle, unsafe.Pointer(cWKTStr))
 	return C.GoString(cWKTStr)
-}
-
-func (c *Context) destroyWKTWriter(cWKTWriter *C.struct_GEOSWKTWriter_t) {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
-	C.GEOSWKTWriter_destroy_r(c.cHandle, cWKTWriter)
-	c.unref()
 }

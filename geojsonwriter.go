@@ -25,7 +25,14 @@ func (c *Context) NewGeoJSONWriter() *GeoJSONWriter {
 		cGeoJSONWriter: cGeoJSONWriter,
 	}
 	c.ref()
-	runtime.AddCleanup(geoJSONWriter, c.destroyGeoJSONWriter, cGeoJSONWriter)
+	refCount := c.refCount
+	runtime.AddCleanup(geoJSONWriter, func(cHandle C.GEOSContextHandle_t) {
+		C.GEOSGeoJSONWriter_destroy_r(cHandle, cGeoJSONWriter)
+		if refCount.Add(-1) == 0 {
+			C.finishGEOS_r(cHandle)
+		}
+	}, c.cHandle)
+
 	return geoJSONWriter
 }
 
@@ -36,11 +43,4 @@ func (w *GeoJSONWriter) WriteGeometry(g *Geom, indent int) string {
 	cGeoJSONStr := C.GEOSGeoJSONWriter_writeGeometry_r(w.context.cHandle, w.cGeoJSONWriter, g.cGeom, C.int(indent))
 	defer C.GEOSFree_r(g.context.cHandle, unsafe.Pointer(cGeoJSONStr))
 	return C.GoString(cGeoJSONStr)
-}
-
-func (c *Context) destroyGeoJSONWriter(cGeoJSONWriter *C.struct_GEOSGeoJSONWriter_t) {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
-	C.GEOSGeoJSONWriter_destroy_r(c.cHandle, cGeoJSONWriter)
-	c.unref()
 }

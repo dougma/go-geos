@@ -25,7 +25,14 @@ func (c *Context) NewGeoJSONReader() *GeoJSONReader {
 		cGeoJSONReader: cGeoJSONReader,
 	}
 	c.ref()
-	runtime.AddCleanup(geoJSONReader, c.destroyGeoJSONReader, cGeoJSONReader)
+	refCount := c.refCount
+	runtime.AddCleanup(geoJSONReader, func(cHandle C.GEOSContextHandle_t) {
+		C.GEOSGeoJSONReader_destroy_r(cHandle, cGeoJSONReader)
+		if refCount.Add(-1) == 0 {
+			C.finishGEOS_r(cHandle)
+		}
+	}, c.cHandle)
+
 	return geoJSONReader
 }
 
@@ -37,11 +44,4 @@ func (r *GeoJSONReader) ReadGeometry(geoJSON string) (*Geom, error) {
 	defer C.free(unsafe.Pointer(geoJSONCStr))
 	r.context.err = nil
 	return r.context.newGeom(C.GEOSGeoJSONReader_readGeometry_r(r.context.cHandle, r.cGeoJSONReader, geoJSONCStr), nil), r.context.err
-}
-
-func (c *Context) destroyGeoJSONReader(cGeoJSONReader *C.struct_GEOSGeoJSONReader_t) {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
-	C.GEOSGeoJSONReader_destroy_r(c.cHandle, cGeoJSONReader)
-	c.unref()
 }

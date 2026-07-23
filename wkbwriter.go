@@ -50,7 +50,15 @@ func (c *Context) NewWKBWriter(options ...WKBWriterOption) *WKBWriter {
 		cWKBWriter: cWKBWriter,
 	}
 	c.ref()
-	runtime.AddCleanup(wkbWriter, c.destroyWKBWriter, cWKBWriter)
+
+	refCount := c.refCount
+	runtime.AddCleanup(wkbWriter, func(cHandle C.GEOSContextHandle_t) {
+		C.GEOSWKBWriter_destroy_r(cHandle, cWKBWriter)
+		if refCount.Add(-1) == 0 {
+			C.finishGEOS_r(cHandle)
+		}
+	}, c.cHandle)
+
 	for _, option := range options {
 		option(wkbWriter)
 	}
@@ -65,11 +73,4 @@ func (w *WKBWriter) Write(g *Geom) []byte {
 	cWKBBuf := C.GEOSWKBWriter_write_r(g.context.cHandle, w.cWKBWriter, g.cGeom, &size)
 	defer C.GEOSFree_r(g.context.cHandle, unsafe.Pointer(cWKBBuf))
 	return C.GoBytes(unsafe.Pointer(cWKBBuf), C.int(size))
-}
-
-func (c *Context) destroyWKBWriter(cWKBWriter *C.struct_GEOSWKBWriter_t) {
-	c.mutex.Lock()
-	defer c.mutex.Unlock()
-	C.GEOSWKBWriter_destroy_r(c.cHandle, cWKBWriter)
-	c.unref()
 }
