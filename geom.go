@@ -16,6 +16,7 @@ type Geom struct {
 	context          *Context
 	cGeom            *C.struct_GEOSGeom_t
 	owner            *Geom
+	cleanup          runtime.Cleanup
 	typeID           TypeID
 	numGeometries    int
 	numInteriorRings int
@@ -30,12 +31,20 @@ func (c *Context) NewCollection(typeID TypeID, geoms []*Geom) *Geom {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	cGeoms := make([]*C.GEOSGeometry, len(geoms))
-	for i, geom := range geoms {
-		cGeoms[i] = C.GEOSGeom_clone_r(c.cHandle, geom.cGeom)
+	for i, g := range geoms {
+		if g.owner == nil {
+			cGeoms[i] = g.cGeom
+		} else {
+			cGeoms[i] = C.GEOSGeom_clone_r(c.cHandle, g.cGeom)
+		}
 	}
 	geom := c.newNonNilGeom(C.GEOSGeom_createCollection_r(c.cHandle, C.int(typeID), &cGeoms[0], C.uint(len(geoms))), nil)
-	for _, childGeom := range geoms {
-		childGeom.owner = geom
+	for _, g := range geoms {
+		if g.owner == nil {
+			g.owner = geom
+			g.cleanup.Stop()
+			c.unref()
+		}
 	}
 	return geom
 }
@@ -466,7 +475,7 @@ func (c *Context) newGeom(cGeom *C.struct_GEOSGeom_t, owner *Geom) *Geom {
 	}
 	if owner == nil {
 		c.ref()
-		runtime.AddCleanup(geom, c.destroyGeom, cGeom)
+		geom.cleanup = runtime.AddCleanup(geom, c.destroyGeom, cGeom)
 	}
 	return geom
 }
