@@ -503,13 +503,13 @@ func TestGeomToJSON(t *testing.T) {
 	assert.Equal(t, `{"type":"Point","coordinates":[1.0,2.0]}`, geom.ToGeoJSON(-1))
 }
 
-func TestWKBError(t *testing.T) {
+func TestWKTError(t *testing.T) {
 	_, err := geos.NewContext().NewGeomFromWKT("POINT (0 0")
 	assert.Error(t, err)
 	assert.Equal(t, err.Error(), "ParseException: Expected word but encountered end of stream")
 }
 
-func TestWKTError(t *testing.T) {
+func TestWKBError(t *testing.T) {
 	_, err := geos.NewContext().NewGeomFromWKB(nil)
 	assert.Error(t, err)
 	assert.Equal(t, err.Error(), "ParseException: Unexpected EOF parsing WKB")
